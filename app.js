@@ -375,6 +375,7 @@ function showScreen(id) {
   document.querySelector('.bnav').style.display = NO_NAV.includes(id)?'none':'flex';
   document.querySelectorAll('.bn').forEach(b=>b.classList.remove('on'));
   if(BN_MAP[id]) document.getElementById(BN_MAP[id])?.classList.add('on');
+  if(id!=='s-tread') trReturn='';
   lastScr=id;
   window.scrollTo(0,0);
   if(id==='s-graph') renderGraph();
@@ -384,6 +385,7 @@ function showScreen(id) {
 
 function goTo(id){showScreen(id);}
 function goBack(){
+  if(lastScr==='s-tread'&&trReturn){ const d=trReturn; trReturn=''; showScreen(d); return; }
   if(exTimer){clearInterval(exTimer);exTimer=null;}
   let dest=BACK_MAP[lastScr]||'s-home';
   if(lastScr==='s-quiz') dest=qzMode==='random'?'s-rsel':qzMode==='yoso'?'s-ysel':qzMode==='review'?'s-home':'s-qsel';
@@ -548,7 +550,6 @@ function toggleFTag(btn,gid){
 }
 function qs1(btn){document.querySelectorAll('#qf-count .ftag').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
 function qs1r(btn){document.querySelectorAll('#rf-count .ftag').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
-function qs1t(btn){document.querySelectorAll('#rf-type .ftag').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
 function qs1y(btn){document.querySelectorAll('#yf-count .ftag').forEach(b=>b.classList.remove('on'));btn.classList.add('on');}
 
 async function startYosoQuiz(){
@@ -587,12 +588,10 @@ function startQuiz(){
 function startRandom(){
   const cnt=[...document.querySelectorAll('#rf-count .ftag.on')][0]?.dataset.v||'20';
   // 試験種別フィルター
-  const typeEl=document.querySelector('#rf-type .ftag.on');
-  const type=typeEl?typeEl.dataset.v:'all';
+  const types=selectedVals('rf-type');
   const secs=selectedVals('rf-secs');
   let pool=[...ALL_Q,...YOSO_Q];
-  if(type==='yobi'||type==='kokka') pool=pool.filter(q=>q.eid!=='yoso'&&ei(q.eid).type===type);
-  else if(type==='yoso') pool=pool.filter(q=>q.eid==='yoso');
+  pool=pool.filter(q=>types.includes(q.eid==='yoso'?'yoso':ei(q.eid).type));
   pool=pool.filter(q=>secs.includes(q.eid==='yoso'?(q.ycat==='jitchi'?'jitti':q.ycat):ei(q.eid).sec));
   pool=applyOptionFilters(pool,'rf-weak','rf-bm');
   pool=filterBySubject(pool);
@@ -677,6 +676,21 @@ function expFallbackHtml(q){
   const btn=term&&term.length>=2?`<button class="btn-pdf" onclick="searchFromQuiz('${esc(term).replace(/'/g,'&#39;')}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>「${esc(term)}」をテキストで調べる</button>`:'';
   return `<div>公式問題には解説が付いていません。</div>${btn}`;
 }
+// 解説の出どころ表示: 教科書の根拠(ref)があれば引用と出典を、無ければAI作成の注意書きを出す
+const BOOK_TITLES={"1_1":"生命倫理・動物福祉","1_2":"動物形態機能学","1_3":"動物繁殖学","1_4":"動物行動学","1_5":"動物栄養学","1_6":"比較動物学","1_7":"動物看護関連法規","1_8":"動物愛護・適正飼養関連法規","2_1":"動物看護学概論","2_2":"動物病理学","2_3":"動物薬理学","2_4":"動物感染症学","2_5":"公衆衛生学","3_1":"動物内科看護学","3_2":"動物外科看護学(基礎)","3_3":"動物臨床看護学総論","3_4":"動物外科看護学(応用)","3_5":"動物臨床検査学","4_1":"愛玩動物学","4_2":"人と動物の関係学","4_3":"適正飼養指導論","4_4":"動物生活環境学","4_5":"ペット関連産業論"};
+const AI_WARN='この解説はAIが作成したもので、教科書での裏付けがありません。間違っている可能性があるので、教科書などで確認してください。';
+function refSrc(r){ return `必携テキスト「${esc(BOOK_TITLES[r.b]||'')}」p.${+r.p}`; }
+function refBtn(r){ return `<button class="btn-pdf" onclick="event.stopPropagation();openRef('${esc(r.b)}',${+r.p})">教科書のこのページを開く</button>`; }
+function expMetaHtml(q,compact){
+  if(!q.e||!q.ai) return '';
+  const r=q.ref;
+  if(!r) return `<div class="exp-ai-warn">⚠ ${AI_WARN}</div>`;
+  if(compact) return `<div class="exp-ref-src">根拠：${refSrc(r)}（解説文はAIが作成）</div>${refBtn(r)}`;
+  return `<div class="exp-ref"><span class="exp-ref-label">教科書の根拠</span><blockquote>${esc(r.x)}</blockquote><div class="exp-ref-src">出典：${refSrc(r)}（読み取りの都合で表記を一部整えています）</div>${refBtn(r)}<div class="exp-ai-note">解説文は、上の教科書の記述をもとにAIが作成しました。</div></div>`;
+}
+// 解説から教科書を開いたときは、戻るボタンで元の画面（クイズなど）に戻す
+let trReturn='';
+function openRef(bookId,page){ const from=lastScr; openChapterPage(bookId,page); trReturn=from; }
 function searchFromQuiz(term){
   showScreen('s-book');
   setBookTab('s');
@@ -764,7 +778,7 @@ function ansQz(c){
   document.getElementById('qz-ok').textContent=qzOk;
   document.getElementById('qz-ng').textContent=qzNg;
   document.getElementById('qz-expt').textContent=q.e||'';
-  const fb=document.getElementById('qz-exp-fb'); if(fb) fb.innerHTML=expFallbackHtml(q);
+  const fb=document.getElementById('qz-exp-fb'); if(fb) fb.innerHTML=expFallbackHtml(q)+expMetaHtml(q);
   // PDFボタン
   const pdfBtns=document.getElementById('qz-pdf-btns');
   if(pdfBtns){
@@ -1013,6 +1027,7 @@ function loadFl(){
 
   document.getElementById('fl-ans').textContent=`正解：${ansLabel(q)}`;
   document.getElementById('fl-exp').textContent=q.e||(q.eid==='yoso'?'':'（公式問題には解説がありません）');
+  const fm=document.getElementById('fl-exp-meta'); if(fm) fm.innerHTML=expMetaHtml(q,true);
   document.getElementById('fl-inner').classList.remove('flip');
 }
 
